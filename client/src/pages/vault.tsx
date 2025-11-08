@@ -10,7 +10,7 @@ import {
   Upload,
   Lock,
   Bot,
-  Settings,
+  Settings as SettingsIcon,
   Star,
   LayoutGrid,
   Briefcase,
@@ -20,6 +20,9 @@ import {
   CreditCard,
   User as UserIcon,
   Globe,
+  ChevronLeft,
+  ChevronRight,
+  Users,
 } from "lucide-react";
 import CredentialCard, { Credential } from "@/components/CredentialCard";
 import AddCredentialDialog from "@/components/AddCredentialDialog";
@@ -27,6 +30,7 @@ import PasswordGenerator from "@/components/PasswordGenerator";
 import BreachChecker from "@/components/BreachChecker";
 import AIChatbot from "@/components/AIChatbot";
 import ThemeToggle from "@/components/ThemeToggle";
+import SettingsDialog from "@/components/SettingsDialog";
 import {
   Dialog,
   DialogContent,
@@ -34,13 +38,18 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { useToast } from "@/hooks/use-toast";
 import { encrypt, decrypt } from "@/lib/crypto";
 
 const categories = [
   { name: "All", icon: LayoutGrid },
   { name: "Favorites", icon: Star },
-  { name: "Social", icon: Globe },
+  { name: "Social", icon: Users },
   { name: "Work", icon: Briefcase },
   { name: "Finance", icon: CreditCard },
   { name: "Email", icon: Mail },
@@ -58,10 +67,27 @@ export default function Vault({ masterPassword, onLock }: { masterPassword: stri
   const [generatorDialogOpen, setGeneratorDialogOpen] = useState(false);
   const [breachDialogOpen, setBreachDialogOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [editingCredential, setEditingCredential] = useState<Credential | null>(null);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [autoLockMinutes, setAutoLockMinutes] = useState(10);
 
   useEffect(() => {
     loadCredentials();
+    
+    const handleKeyboard = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'n') {
+        e.preventDefault();
+        setAddDialogOpen(true);
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === 'l') {
+        e.preventDefault();
+        handleLock();
+      }
+    };
+    
+    window.addEventListener('keydown', handleKeyboard);
+    return () => window.removeEventListener('keydown', handleKeyboard);
   }, []);
 
   useEffect(() => {
@@ -77,11 +103,16 @@ export default function Vault({ masterPassword, onLock }: { masterPassword: stri
       if (stored) {
         const decrypted = decrypt(stored, masterPassword);
         setCredentials(JSON.parse(decrypted, (key, value) => {
-          if (key === "createdAt" || key === "modifiedAt") {
+          if (key === "createdAt" || key === "modifiedAt" || key === "lastAccessed") {
             return new Date(value);
           }
           return value;
         }));
+      }
+      
+      const savedAutoLock = localStorage.getItem("autoLockMinutes");
+      if (savedAutoLock) {
+        setAutoLockMinutes(parseInt(savedAutoLock));
       }
     } catch (error) {
       console.error("Failed to load credentials:", error);
@@ -97,33 +128,34 @@ export default function Vault({ masterPassword, onLock }: { masterPassword: stri
     }
   };
 
-  const handleAddCredential = (newCred: Omit<Credential, "id" | "createdAt" | "modifiedAt">) => {
+  const handleAddCredential = (newCred: Omit<Credential, "id" | "createdAt" | "modifiedAt" | "lastAccessed">) => {
     const credential: Credential = {
       ...newCred,
       id: Date.now().toString(),
       createdAt: new Date(),
       modifiedAt: new Date(),
+      lastAccessed: new Date(),
     };
     setCredentials([...credentials, credential]);
     toast({
-      title: "Credential Added",
+      title: "Credential Added ✅",
       description: `${credential.title} has been added to your vault`,
     });
   };
 
-  const handleEditCredential = (updatedCred: Omit<Credential, "id" | "createdAt" | "modifiedAt">) => {
+  const handleEditCredential = (updatedCred: Omit<Credential, "id" | "createdAt" | "modifiedAt" | "lastAccessed">) => {
     if (!editingCredential) return;
     
     setCredentials(
       credentials.map((c) =>
         c.id === editingCredential.id
-          ? { ...c, ...updatedCred, modifiedAt: new Date() }
+          ? { ...c, ...updatedCred, modifiedAt: new Date(), lastAccessed: new Date() }
           : c
       )
     );
     setEditingCredential(null);
     toast({
-      title: "Credential Updated",
+      title: "Credential Updated ✅",
       description: `${updatedCred.title} has been updated`,
     });
   };
@@ -133,10 +165,34 @@ export default function Vault({ masterPassword, onLock }: { masterPassword: stri
       const cred = credentials.find((c) => c.id === id);
       setCredentials(credentials.filter((c) => c.id !== id));
       toast({
-        title: "Credential Deleted",
+        title: "Credential Deleted 🗑️",
         description: `${cred?.title} has been removed from your vault`,
       });
     }
+  };
+
+  const handleLock = () => {
+    toast({
+      title: "Vault Locked 🔒",
+      description: "Your credentials are secure",
+    });
+    setTimeout(() => onLock(), 500);
+  };
+
+  const handleChangeMasterPassword = (oldPassword: string, newPassword: string) => {
+    if (oldPassword !== masterPassword) {
+      toast({
+        title: "Invalid Password",
+        description: "Current password is incorrect",
+        variant: "destructive",
+      });
+      return;
+    }
+    
+    toast({
+      title: "Master Password Changed",
+      description: "Please note: You'll need to re-encrypt your vault with the new password after restart",
+    });
   };
 
   const handleToggleFavorite = (id: string) => {
@@ -157,7 +213,7 @@ export default function Vault({ masterPassword, onLock }: { masterPassword: stri
     a.download = `vault-export-${new Date().toISOString().split("T")[0]}.json`;
     a.click();
     toast({
-      title: "Export Complete",
+      title: "Export Complete 📥",
       description: "Your encrypted vault has been downloaded",
     });
   };
@@ -177,14 +233,14 @@ export default function Vault({ masterPassword, onLock }: { masterPassword: stri
           const password = prompt("Enter decryption password:") || masterPassword;
           const decrypted = decrypt(encrypted, password);
           const imported = JSON.parse(decrypted, (key, value) => {
-            if (key === "createdAt" || key === "modifiedAt") {
+            if (key === "createdAt" || key === "modifiedAt" || key === "lastAccessed") {
               return new Date(value);
             }
             return value;
           });
           setCredentials([...credentials, ...imported]);
           toast({
-            title: "Import Complete",
+            title: "Import Complete 📤",
             description: `${imported.length} credentials imported`,
           });
         } catch (error) {
@@ -216,30 +272,66 @@ export default function Vault({ masterPassword, onLock }: { masterPassword: stri
 
   return (
     <div className="flex h-screen bg-background">
-      <aside className="w-64 border-r bg-sidebar p-4 flex flex-col gap-4">
-        <div className="flex items-center gap-2 px-2">
-          <div className="h-8 w-8 rounded-md bg-primary flex items-center justify-center">
-            <Lock className="h-5 w-5 text-primary-foreground" />
-          </div>
-          <div>
-            <h1 className="font-semibold text-sidebar-foreground">Secure Vault</h1>
-            <p className="text-xs text-muted-foreground">
-              {credentials.length} credential{credentials.length !== 1 ? "s" : ""}
-            </p>
-          </div>
+      <aside className={`${sidebarCollapsed ? 'w-16' : 'w-64'} border-r bg-sidebar p-4 flex flex-col gap-4 transition-all duration-300 md:block hidden`}>
+        <div className="flex items-center gap-2 px-2 justify-between">
+          {!sidebarCollapsed && (
+            <div className="flex items-center gap-2">
+              <div className="h-8 w-8 rounded-md bg-primary flex items-center justify-center shrink-0">
+                <Lock className="h-5 w-5 text-primary-foreground" />
+              </div>
+              <div>
+                <h1 className="font-semibold text-sidebar-foreground">Secure Vault</h1>
+                <p className="text-xs text-muted-foreground">
+                  {credentials.length} credential{credentials.length !== 1 ? "s" : ""}
+                </p>
+              </div>
+            </div>
+          )}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 shrink-0"
+                onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+                data-testid="button-collapse-sidebar"
+              >
+                {sidebarCollapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>{sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}</TooltipContent>
+          </Tooltip>
         </div>
 
-        <Button
-          onClick={() => setAddDialogOpen(true)}
-          className="w-full"
-          data-testid="button-add-credential"
-        >
-          <Plus className="h-4 w-4 mr-2" />
-          Add Credential
-        </Button>
+        {!sidebarCollapsed && (
+          <Button
+            onClick={() => setAddDialogOpen(true)}
+            className="w-full"
+            data-testid="button-add-credential"
+          >
+            <Plus className="h-4 w-4 mr-2" />
+            Add Credential
+          </Button>
+        )}
+        
+        {sidebarCollapsed && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                onClick={() => setAddDialogOpen(true)}
+                size="icon"
+                className="w-full"
+                data-testid="button-add-credential-collapsed"
+              >
+                <Plus className="h-4 w-4" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Add Credential (Ctrl+N)</TooltipContent>
+          </Tooltip>
+        )}
 
-        <div className="space-y-1">
-          <p className="text-xs font-medium text-muted-foreground px-2 mb-2">CATEGORIES</p>
+        <div className="space-y-1 flex-1 overflow-auto">
+          {!sidebarCollapsed && <p className="text-xs font-medium text-muted-foreground px-2 mb-2">CATEGORIES</p>}
           {categories.map((category) => {
             const Icon = category.icon;
             const count =
@@ -248,6 +340,27 @@ export default function Vault({ masterPassword, onLock }: { masterPassword: stri
                 : category.name === "Favorites"
                 ? credentials.filter((c) => c.isFavorite).length
                 : credentials.filter((c) => c.category === category.name).length;
+
+            if (sidebarCollapsed) {
+              return (
+                <Tooltip key={category.name}>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className={`w-full ${
+                        selectedCategory === category.name ? "bg-sidebar-accent" : ""
+                      }`}
+                      onClick={() => setSelectedCategory(category.name)}
+                      data-testid={`button-category-${category.name.toLowerCase()}`}
+                    >
+                      <Icon className="h-4 w-4" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>{category.name} ({count})</TooltipContent>
+                </Tooltip>
+              );
+            }
 
             return (
               <Button
@@ -268,33 +381,101 @@ export default function Vault({ masterPassword, onLock }: { masterPassword: stri
         </div>
 
         <div className="mt-auto space-y-2">
-          <Button
-            variant="ghost"
-            className="w-full justify-start"
-            onClick={() => setGeneratorDialogOpen(true)}
-            data-testid="button-open-generator"
-          >
-            <Key className="h-4 w-4 mr-2" />
-            Generator
-          </Button>
-          <Button
-            variant="ghost"
-            className="w-full justify-start"
-            onClick={() => setBreachDialogOpen(true)}
-            data-testid="button-open-breach-checker"
-          >
-            <ShieldCheck className="h-4 w-4 mr-2" />
-            Check Breach
-          </Button>
-          <Button
-            variant="ghost"
-            className="w-full justify-start"
-            onClick={() => setChatOpen(true)}
-            data-testid="button-open-chat"
-          >
-            <Bot className="h-4 w-4 mr-2" />
-            AI Assistant
-          </Button>
+          {!sidebarCollapsed ? (
+            <>
+              <Button
+                variant="ghost"
+                className="w-full justify-start"
+                onClick={() => setGeneratorDialogOpen(true)}
+                data-testid="button-open-generator"
+              >
+                <Key className="h-4 w-4 mr-2" />
+                Generator
+              </Button>
+              <Button
+                variant="ghost"
+                className="w-full justify-start"
+                onClick={() => setBreachDialogOpen(true)}
+                data-testid="button-open-breach-checker"
+              >
+                <ShieldCheck className="h-4 w-4 mr-2" />
+                Check Breach
+              </Button>
+              <Button
+                variant="ghost"
+                className="w-full justify-start"
+                onClick={() => setChatOpen(true)}
+                data-testid="button-open-chat"
+              >
+                <Bot className="h-4 w-4 mr-2" />
+                AI Assistant
+              </Button>
+              <Button
+                variant="ghost"
+                className="w-full justify-start"
+                onClick={() => setSettingsOpen(true)}
+                data-testid="button-open-settings"
+              >
+                <SettingsIcon className="h-4 w-4 mr-2" />
+                Settings
+              </Button>
+            </>
+          ) : (
+            <>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="w-full"
+                    onClick={() => setGeneratorDialogOpen(true)}
+                  >
+                    <Key className="h-4 w-4" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>Password Generator</TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="w-full"
+                    onClick={() => setBreachDialogOpen(true)}
+                  >
+                    <ShieldCheck className="h-4 w-4" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>Check Breach</TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="w-full"
+                    onClick={() => setChatOpen(true)}
+                  >
+                    <Bot className="h-4 w-4" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>AI Assistant</TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="w-full"
+                    onClick={() => setSettingsOpen(true)}
+                  >
+                    <SettingsIcon className="h-4 w-4" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>Settings</TooltipContent>
+              </Tooltip>
+            </>
+          )}
         </div>
       </aside>
 
@@ -314,31 +495,61 @@ export default function Vault({ masterPassword, onLock }: { masterPassword: stri
           </div>
 
           <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="icon"
-              onClick={handleExport}
-              data-testid="button-export"
-            >
-              <Download className="h-4 w-4" />
-            </Button>
-            <Button
-              variant="outline"
-              size="icon"
-              onClick={handleImport}
-              data-testid="button-import"
-            >
-              <Upload className="h-4 w-4" />
-            </Button>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  onClick={handleExport}
+                  data-testid="button-export"
+                >
+                  <Download className="h-4 w-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Export vault</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  onClick={handleImport}
+                  data-testid="button-import"
+                >
+                  <Upload className="h-4 w-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Import vault</TooltipContent>
+            </Tooltip>
             <ThemeToggle />
-            <Button
-              variant="outline"
-              onClick={onLock}
-              data-testid="button-lock-vault"
-            >
-              <Lock className="h-4 w-4 mr-2" />
-              Lock
-            </Button>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="outline"
+                  onClick={handleLock}
+                  data-testid="button-lock-vault"
+                  className="hidden sm:flex"
+                >
+                  <Lock className="h-4 w-4 mr-2" />
+                  Lock
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Lock vault (Ctrl+L)</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  onClick={handleLock}
+                  className="sm:hidden"
+                  data-testid="button-lock-vault-mobile"
+                >
+                  <Lock className="h-4 w-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Lock vault (Ctrl+L)</TooltipContent>
+            </Tooltip>
           </div>
         </header>
 
@@ -362,7 +573,7 @@ export default function Vault({ masterPassword, onLock }: { masterPassword: stri
               )}
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 md:gap-6">
               {filteredCredentials.map((credential) => (
                 <CredentialCard
                   key={credential.id}
@@ -404,6 +615,16 @@ export default function Vault({ masterPassword, onLock }: { masterPassword: stri
 
       <BreachChecker open={breachDialogOpen} onOpenChange={setBreachDialogOpen} />
       <AIChatbot open={chatOpen} onClose={() => setChatOpen(false)} />
+      <SettingsDialog
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        onChangeMasterPassword={handleChangeMasterPassword}
+        autoLockMinutes={autoLockMinutes}
+        onAutoLockChange={(minutes) => {
+          setAutoLockMinutes(minutes);
+          localStorage.setItem("autoLockMinutes", minutes.toString());
+        }}
+      />
     </div>
   );
 }

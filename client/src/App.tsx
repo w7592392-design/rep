@@ -15,6 +15,9 @@ function App() {
     const hasVault = localStorage.getItem("vault_credentials");
     setIsNewUser(!hasVault);
 
+    const savedAutoLock = localStorage.getItem("autoLockMinutes");
+    const autoLockMinutes = savedAutoLock ? parseInt(savedAutoLock) : 10;
+
     let inactivityTimer: NodeJS.Timeout;
 
     const resetTimer = () => {
@@ -22,8 +25,7 @@ function App() {
       if (!isLocked) {
         inactivityTimer = setTimeout(() => {
           handleLock();
-          alert("Vault locked due to inactivity");
-        }, 10 * 60 * 1000);
+        }, autoLockMinutes * 60 * 1000);
       }
     };
 
