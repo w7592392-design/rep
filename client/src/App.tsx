@@ -1,27 +1,70 @@
-import { Switch, Route } from "wouter";
+import { useState, useEffect } from "react";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import NotFound from "@/pages/not-found";
-
-function Router() {
-  return (
-    <Switch>
-      {/* Add pages below */}
-      {/* <Route path="/" component={Home}/> */}
-      {/* Fallback to 404 */}
-      <Route component={NotFound} />
-    </Switch>
-  );
-}
+import UnlockVault from "@/components/UnlockVault";
+import Vault from "@/pages/vault";
 
 function App() {
+  const [isLocked, setIsLocked] = useState(true);
+  const [masterPassword, setMasterPassword] = useState("");
+  const [isNewUser, setIsNewUser] = useState(false);
+
+  useEffect(() => {
+    const hasVault = localStorage.getItem("vault_credentials");
+    setIsNewUser(!hasVault);
+
+    let inactivityTimer: NodeJS.Timeout;
+
+    const resetTimer = () => {
+      clearTimeout(inactivityTimer);
+      if (!isLocked) {
+        inactivityTimer = setTimeout(() => {
+          handleLock();
+          alert("Vault locked due to inactivity");
+        }, 10 * 60 * 1000);
+      }
+    };
+
+    const events = ["mousedown", "keydown", "scroll", "touchstart"];
+    events.forEach((event) => {
+      document.addEventListener(event, resetTimer);
+    });
+
+    resetTimer();
+
+    return () => {
+      clearTimeout(inactivityTimer);
+      events.forEach((event) => {
+        document.removeEventListener(event, resetTimer);
+      });
+    };
+  }, [isLocked]);
+
+  const handleUnlock = (password: string) => {
+    setMasterPassword(password);
+    setIsLocked(false);
+    
+    if (isNewUser) {
+      localStorage.setItem("vault_master_hint", "true");
+    }
+  };
+
+  const handleLock = () => {
+    setIsLocked(true);
+    setMasterPassword("");
+  };
+
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
+        {isLocked ? (
+          <UnlockVault onUnlock={handleUnlock} isNewUser={isNewUser} />
+        ) : (
+          <Vault masterPassword={masterPassword} onLock={handleLock} />
+        )}
         <Toaster />
-        <Router />
       </TooltipProvider>
     </QueryClientProvider>
   );
